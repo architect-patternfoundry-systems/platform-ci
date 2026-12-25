@@ -571,11 +571,24 @@ jobs:
           echo "=== Provenance Artifact ==="
           cat /tmp/image-provenance.json | jq .
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      # Upload is non-blocking: provenance content is already echoed to
+      # the job log above, and an artifact-storage failure (org quota,
+      # service outage) must not skip mutate-manifest — that would leave
+      # a verified, pushed image unpublished.
+      - id: provenance-upload
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: image-provenance-${{ inputs.image_name }}
           path: /tmp/image-provenance.json
           retention-days: 90
+
+      - name: Warn on provenance upload failure
+        if: steps.provenance-upload.outcome == 'failure'
+        run: >-
+          echo "::warning::image-provenance artifact upload failed
+          (storage quota or transient); provenance remains in this job's
+          log output — continuing to manifest mutation"
 
   # ─── Manifest mutation (separate job for serialization) ──────────────────
   #
